@@ -31,8 +31,6 @@ public class PacienteUpdateRequest {
     private Boolean tabaquismo;
     private Boolean obesidad;
     private Boolean consumoAlcohol;
-    private Boolean usoMedicacion;
     private Boolean hipertension;
-    private Boolean tiroides;
     private Boolean acv;
 }

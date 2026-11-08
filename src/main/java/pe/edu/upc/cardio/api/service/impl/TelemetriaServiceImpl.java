@@ -21,6 +21,7 @@ import pe.edu.upc.cardio.api.service.TelemetriaService;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -28,6 +29,7 @@ import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -42,6 +44,10 @@ public class TelemetriaServiceImpl implements TelemetriaService {
     private final EventoProcesoRepository eventoProcesoRepository;
     private final FastApiClientService fastApiClientService;
     private final NotificacionAuxilioService notificacionAuxilioService;
+
+    // Cooldown y deduplicación atómica en memoria para prevenir alertas duplicadas por concurrencia
+    private final Map<Long, Instant> ultimoEpisodioCriticoPorPaciente = new ConcurrentHashMap<>();
+    private final Map<Long, Instant> ultimaAlertaEstablePorPaciente = new ConcurrentHashMap<>();
 
     @Override
     @Transactional
@@ -93,15 +99,15 @@ public class TelemetriaServiceImpl implements TelemetriaService {
                     .pulsoPpm(request.getPulsoPpm())
                     .edad(edad)
                     .sexo(sexo)
+                    .pesoKg(paciente.getPesoKg() != null ? paciente.getPesoKg() : BigDecimal.valueOf(70.0))
+                    .tallaCm(paciente.getTallaCm() != null ? paciente.getTallaCm() : 170)
                     .imc(paciente.getImc() != null ? paciente.getImc() : BigDecimal.valueOf(24.5))
                     .diabetes(paciente.getDiabetes())
                     .antecedentesCv(paciente.getAntecedentesCv())
                     .tabaquismo(paciente.getTabaquismo())
                     .obesidad(paciente.getObesidad())
                     .consumoAlcohol(paciente.getConsumoAlcohol())
-                    .usoMedicacion(paciente.getUsoMedicacion())
                     .hipertension(paciente.getHipertension())
-                    .tiroides(paciente.getTiroides())
                     .acv(paciente.getAcv())
                     .senalPpgCruda(request.getSenalPpgCruda())
                     .build();
@@ -124,10 +130,17 @@ public class TelemetriaServiceImpl implements TelemetriaService {
             if (Boolean.TRUE.equals(predictRes.getEsRuido())) {
                 esRuido = true;
             } else {
-                try {
-                    nivelRiesgo = NivelRiesgo.valueOf(predictRes.getNivelRiesgo().toUpperCase());
-                } catch (Exception e) {
+                String nivelStr = predictRes.getNivelRiesgo() != null ? predictRes.getNivelRiesgo().trim() : "NORMAL";
+                if ("1".equals(nivelStr)) {
+                    nivelRiesgo = NivelRiesgo.CRITICO;
+                } else if ("0".equals(nivelStr)) {
                     nivelRiesgo = NivelRiesgo.NORMAL;
+                } else {
+                    try {
+                        nivelRiesgo = NivelRiesgo.valueOf(nivelStr.toUpperCase());
+                    } catch (Exception e) {
+                        nivelRiesgo = NivelRiesgo.NORMAL;
+                    }
                 }
                 scoreRiesgo = predictRes.getScoreRiesgo() != null
                         ? BigDecimal.valueOf(predictRes.getScoreRiesgo())
@@ -145,6 +158,7 @@ public class TelemetriaServiceImpl implements TelemetriaService {
                 .senalPpgCruda(request.getSenalPpgCruda())
                 .nivelRiesgo(nivelRiesgo)
                 .scoreRiesgo(scoreRiesgo)
+                .explicacionShap(explicacionShap)
                 .artefactoRuido(esRuido)
                 .contactoDermal(!Boolean.FALSE.equals(request.getContactoDermal()))
                 .build();
@@ -156,22 +170,56 @@ public class TelemetriaServiceImpl implements TelemetriaService {
             boolean superaUmbralMax = (paciente.getFrecuenciaMax() != null && telemetria.getPulsoPpm() > paciente.getFrecuenciaMax());
             boolean superaUmbralMin = (paciente.getFrecuenciaMin() != null && telemetria.getPulsoPpm() < paciente.getFrecuenciaMin());
             boolean esPicoCritico = telemetria.getPulsoPpm() >= 135 || telemetria.getPulsoPpm() <= 45;
-            boolean esAlertaCritica = superaUmbralMax || superaUmbralMin || esPicoCritico;
+            boolean esRiesgoCritico = (nivelRiesgo == NivelRiesgo.CRITICO);
+            boolean esAlertaCritica = superaUmbralMax || superaUmbralMin || esPicoCritico || esRiesgoCritico;
 
+            Instant ahora = Instant.now();
             if (esAlertaCritica) {
-                // Alerta crítica inmediata (rate-limit de 5 minutos ante el mismo evento)
-                OffsetDateTime hace5Min = OffsetDateTime.now().minusMinutes(5);
-                List<AlertaClinica> alertasCriticas = alertaRepository.findByPacienteIdPacienteAndFechaHoraAfterOrderByFechaHoraDesc(
-                        paciente.getIdPaciente(), hace5Min);
-                if (alertasCriticas.isEmpty()) {
+                // Notificar y registrar solo una vez por episodio crítico (cooldown de 1 minuto) para no duplicar por concurrencia
+                boolean procedeAlertar = false;
+                synchronized (ultimoEpisodioCriticoPorPaciente) {
+                    Instant ultimo = ultimoEpisodioCriticoPorPaciente.get(paciente.getIdPaciente());
+                    if (ultimo == null || Duration.between(ultimo, ahora).toSeconds() >= 60) {
+                        OffsetDateTime hace1Min = OffsetDateTime.now().minusMinutes(1);
+                        List<AlertaClinica> alertasCriticasRecientes = alertaRepository.findByPacienteIdPacienteAndFechaHoraAfterOrderByFechaHoraDesc(
+                                paciente.getIdPaciente(), hace1Min);
+
+                        boolean yaHayAlertaReciente = alertasCriticasRecientes.stream()
+                                .anyMatch(a -> a.getTipoAlerta() == TipoAlerta.TAQUICARDIA_CRITICA ||
+                                               a.getTipoAlerta() == TipoAlerta.BRADICARDIA_SEVERA ||
+                                               a.getTipoAlerta() == TipoAlerta.RIESGO_CARDIOVASCULAR_ALTO);
+
+                        if (!yaHayAlertaReciente) {
+                            ultimoEpisodioCriticoPorPaciente.put(paciente.getIdPaciente(), ahora);
+                            procedeAlertar = true;
+                        } else {
+                            ultimoEpisodioCriticoPorPaciente.put(paciente.getIdPaciente(), alertasCriticasRecientes.get(0).getFechaHora().toInstant());
+                        }
+                    }
+                }
+
+                if (procedeAlertar) {
                     generarAlertaClinica(paciente, telemetria, nivelRiesgo, explicacionShap, true);
                 }
             } else {
-                // Lectura normal / estable (60-100 ppm): registrar alerta de ritmo estable espaciada cada 15 minutos
-                OffsetDateTime hace15Min = OffsetDateTime.now().minusMinutes(15);
-                List<AlertaClinica> alertasRecientes = alertaRepository.findByPacienteIdPacienteAndFechaHoraAfterOrderByFechaHoraDesc(
-                        paciente.getIdPaciente(), hace15Min);
-                if (alertasRecientes.isEmpty()) {
+                // Lectura normal / estable (60-100 ppm): registrar alerta de ritmo estable espaciada cada 10 minutos
+                boolean procedeEstable = false;
+                synchronized (ultimaAlertaEstablePorPaciente) {
+                    Instant ultimo = ultimaAlertaEstablePorPaciente.get(paciente.getIdPaciente());
+                    if (ultimo == null || Duration.between(ultimo, ahora).toSeconds() >= 600) {
+                        OffsetDateTime hace10Min = OffsetDateTime.now().minusMinutes(10);
+                        List<AlertaClinica> alertasRecientes = alertaRepository.findByPacienteIdPacienteAndFechaHoraAfterOrderByFechaHoraDesc(
+                                paciente.getIdPaciente(), hace10Min);
+                        if (alertasRecientes.isEmpty()) {
+                            ultimaAlertaEstablePorPaciente.put(paciente.getIdPaciente(), ahora);
+                            procedeEstable = true;
+                        } else {
+                            ultimaAlertaEstablePorPaciente.put(paciente.getIdPaciente(), alertasRecientes.get(0).getFechaHora().toInstant());
+                        }
+                    }
+                }
+
+                if (procedeEstable) {
                     generarAlertaClinica(paciente, telemetria, nivelRiesgo, explicacionShap, false);
                 }
             }
@@ -211,8 +259,8 @@ public class TelemetriaServiceImpl implements TelemetriaService {
                 .atendida(!esCritica)
                 .build();
 
-        // HU019: Despacho automático de auxilio familiar SOLO ante alerta crítica
-        if (esCritica && (nivelRiesgo == NivelRiesgo.CRITICO || tipoAlerta == TipoAlerta.TAQUICARDIA_CRITICA || tipoAlerta == TipoAlerta.BRADICARDIA_SEVERA)) {
+        // HU019: Despacho automático de auxilio familiar ante alerta crítica
+        if (esCritica) {
             boolean enviada = notificacionAuxilioService.despacharAlertaAuxilio(paciente, alerta);
             alerta.setNotificacionEnviada(enviada);
         }
@@ -220,16 +268,19 @@ public class TelemetriaServiceImpl implements TelemetriaService {
         alerta = alertaRepository.save(alerta);
 
         // Process Mining: Evento 3 - ALERTA_DESPACHADA (+45ms latencia de notificación)
-        try {
-            eventoProcesoRepository.save(EventoProceso.builder()
-                    .paciente(paciente)
-                    .actividad("ALERTA_DESPACHADA")
-                    .fechaInicio(telemetria.getFechaHora().plus(Duration.ofMillis(165)))
-                    .ejecutor("Notificación - Spring Boot")
-                    .estadoConformidad(EstadoConformidad.CONFORME)
-                    .build());
-        } catch (Exception ex) {
-            logger.warn("Aviso al registrar ALERTA_DESPACHADA: {}", ex.getMessage());
+        // En flujos asistenciales de Process Mining SOLO deben considerarse las alertas críticas reales
+        if (esCritica) {
+            try {
+                eventoProcesoRepository.save(EventoProceso.builder()
+                        .paciente(paciente)
+                        .actividad("ALERTA_DESPACHADA")
+                        .fechaInicio(telemetria.getFechaHora().plus(Duration.ofMillis(165)))
+                        .ejecutor("Notificación - Spring Boot")
+                        .estadoConformidad(EstadoConformidad.CONFORME)
+                        .build());
+            } catch (Exception ex) {
+                logger.warn("Aviso al registrar ALERTA_DESPACHADA: {}", ex.getMessage());
+            }
         }
     }
 
@@ -262,9 +313,12 @@ public class TelemetriaServiceImpl implements TelemetriaService {
         }
 
         TelemetriaSenal ultima = ultimaOpt.get();
-        OffsetDateTime limiteReciente = OffsetDateTime.now().minusSeconds(10);
-        boolean fueraDeLinea = ultima.getFechaHora().isBefore(limiteReciente)
-                || Boolean.FALSE.equals(ultima.getContactoDermal())
+        // Ventana de tolerancia clínica para segundo plano y pantalla bloqueada (5 minutos)
+        OffsetDateTime limiteReciente = OffsetDateTime.now().minusMinutes(5);
+        boolean desconexionExplicita = "Desconectado".equalsIgnoreCase(ultima.getDispositivoNombre())
+                || Boolean.FALSE.equals(ultima.getContactoDermal());
+        boolean fueraDeLinea = desconexionExplicita
+                || ultima.getFechaHora().isBefore(limiteReciente)
                 || ultima.getPulsoPpm() == null
                 || ultima.getPulsoPpm() <= 0;
         boolean esperandoLecturas = fueraDeLinea;
@@ -421,10 +475,11 @@ public class TelemetriaServiceImpl implements TelemetriaService {
         }
 
         LocalDate fechaFin = (fin != null) ? fin : LocalDate.now();
-        LocalDate fechaInicio = (inicio != null) ? inicio : fechaFin.minusDays(7);
+        LocalDate fechaInicio = (inicio != null) ? inicio : fechaFin.minusDays(9);
 
-        OffsetDateTime start = fechaInicio.atStartOfDay().atOffset(ZoneOffset.UTC);
-        OffsetDateTime end = fechaFin.atTime(LocalTime.MAX).atOffset(ZoneOffset.UTC);
+        ZoneId localZone = ZoneId.of("America/Lima");
+        OffsetDateTime start = fechaInicio.atStartOfDay(localZone).toOffsetDateTime();
+        OffsetDateTime end = fechaFin.atTime(LocalTime.MAX).atZone(localZone).toOffsetDateTime();
 
         List<TelemetriaSenal> lecturas = telemetriaRepository.findByPacienteIdPacienteAndFechaHoraBetweenOrderByFechaHoraAsc(
                 idPaciente, start, end);
@@ -472,6 +527,7 @@ public class TelemetriaServiceImpl implements TelemetriaService {
                 .bateriaPorcentaje(t.getBateriaPorcentaje())
                 .nivelRiesgo(t.getNivelRiesgo())
                 .scoreRiesgo(t.getScoreRiesgo())
+                .explicacionShap(t.getExplicacionShap())
                 .artefactoRuido(t.getArtefactoRuido())
                 .contactoDermal(t.getContactoDermal())
                 .senalPpgCruda(t.getSenalPpgCruda())

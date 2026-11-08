@@ -103,9 +103,7 @@ public class PacienteServiceImpl implements PacienteService {
                 .consumoAlcohol(Boolean.TRUE.equals(request.getConsumoAlcohol()))
                 .diabetes(Boolean.TRUE.equals(request.getDiabetes()))
                 .antecedentesCv(Boolean.TRUE.equals(request.getAntecedentesCv()))
-                .usoMedicacion(Boolean.TRUE.equals(request.getUsoMedicacion()))
                 .hipertension(Boolean.TRUE.equals(request.getHipertension()))
-                .tiroides(Boolean.TRUE.equals(request.getTiroides()))
                 .acv(Boolean.TRUE.equals(request.getAcv()))
                 .frecuenciaMin(request.getFrecuenciaMin() != null ? request.getFrecuenciaMin() : 60)
                 .frecuenciaMax(request.getFrecuenciaMax() != null ? request.getFrecuenciaMax() : 100)
@@ -141,9 +139,7 @@ public class PacienteServiceImpl implements PacienteService {
         if (request.getTabaquismo() != null) paciente.setTabaquismo(request.getTabaquismo());
         if (request.getObesidad() != null) paciente.setObesidad(request.getObesidad());
         if (request.getConsumoAlcohol() != null) paciente.setConsumoAlcohol(request.getConsumoAlcohol());
-        if (request.getUsoMedicacion() != null) paciente.setUsoMedicacion(request.getUsoMedicacion());
         if (request.getHipertension() != null) paciente.setHipertension(request.getHipertension());
-        if (request.getTiroides() != null) paciente.setTiroides(request.getTiroides());
         if (request.getAcv() != null) paciente.setAcv(request.getAcv());
 
         paciente.calcularCamposDerivados();
@@ -225,9 +221,7 @@ public class PacienteServiceImpl implements PacienteService {
                 .consumoAlcohol(p.getConsumoAlcohol())
                 .diabetes(p.getDiabetes())
                 .antecedentesCv(p.getAntecedentesCv())
-                .usoMedicacion(p.getUsoMedicacion())
                 .hipertension(p.getHipertension())
-                .tiroides(p.getTiroides())
                 .acv(p.getAcv())
                 .frecuenciaMin(p.getFrecuenciaMin())
                 .frecuenciaMax(p.getFrecuenciaMax())

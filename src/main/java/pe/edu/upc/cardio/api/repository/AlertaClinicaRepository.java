@@ -18,6 +18,9 @@ public interface AlertaClinicaRepository extends JpaRepository<AlertaClinica, Lo
     List<AlertaClinica> findByPacienteIdPacienteAndAtendidaTrueAndFechaHoraBetweenOrderByFechaHoraDesc(
             Long idPaciente, OffsetDateTime inicio, OffsetDateTime fin);
 
+    List<AlertaClinica> findByPacienteIdPacienteAndFechaHoraBetweenOrderByFechaHoraDesc(
+            Long idPaciente, OffsetDateTime inicio, OffsetDateTime fin);
+
     List<AlertaClinica> findByPacienteIdPacienteAndFechaHoraAfterOrderByFechaHoraDesc(
             Long idPaciente, OffsetDateTime desde);
 }

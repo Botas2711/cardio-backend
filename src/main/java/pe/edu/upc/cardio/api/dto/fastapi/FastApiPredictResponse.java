@@ -16,11 +16,26 @@ public class FastApiPredictResponse {
     private String nivelRiesgo;
 
     @JsonProperty("score_riesgo")
+    @com.fasterxml.jackson.annotation.JsonAlias({"probabilidad", "score_riesgo"})
     private Double scoreRiesgo;
 
     @JsonProperty("explicacion_shap")
-    private String explicacionShap;
+    private Object explicacionShap;
 
     @JsonProperty("es_ruido")
     private Boolean esRuido;
+
+    public String getExplicacionShap() {
+        if (explicacionShap == null) {
+            return "{}";
+        }
+        if (explicacionShap instanceof String s) {
+            return s;
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(explicacionShap);
+        } catch (Exception e) {
+            return explicacionShap.toString();
+        }
+    }
 }

@@ -30,9 +30,7 @@ public class PacienteResponseDTO {
     private Boolean consumoAlcohol;
     private Boolean diabetes;
     private Boolean antecedentesCv;
-    private Boolean usoMedicacion;
     private Boolean hipertension;
-    private Boolean tiroides;
     private Boolean acv;
     private Integer frecuenciaMin;
     private Integer frecuenciaMax;

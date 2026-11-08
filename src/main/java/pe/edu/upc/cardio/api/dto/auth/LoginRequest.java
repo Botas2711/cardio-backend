@@ -7,7 +7,6 @@ import lombok.Data;
 @Data
 public class LoginRequest {
     @NotBlank(message = "El correo es obligatorio")
-    @Email(message = "El correo debe tener un formato válido")
     private String correo;
 
     @NotBlank(message = "La contraseña es obligatoria")

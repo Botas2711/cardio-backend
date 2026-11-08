@@ -4,14 +4,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 import pe.edu.upc.cardio.api.dto.fastapi.FastApiPredictRequest;
 import pe.edu.upc.cardio.api.dto.fastapi.FastApiPredictResponse;
 import pe.edu.upc.cardio.api.model.Paciente;
 import pe.edu.upc.cardio.api.service.FastApiClientService;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -20,13 +24,16 @@ public class FastApiClientServiceImpl implements FastApiClientService {
 
     private static final Logger logger = LoggerFactory.getLogger(FastApiClientServiceImpl.class);
 
-    private final RestClient restClient;
+    private final String fastapiUrl;
+    private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
 
     public FastApiClientServiceImpl(@Value("${fastapi.url:http://localhost:8000}") String fastapiUrl,
                                     ObjectMapper objectMapper) {
-        this.restClient = RestClient.builder()
-                .baseUrl(fastapiUrl)
+        this.fastapiUrl = fastapiUrl;
+        this.httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(3))
                 .build();
         this.objectMapper = objectMapper;
     }
@@ -34,83 +41,80 @@ public class FastApiClientServiceImpl implements FastApiClientService {
     @Override
     public FastApiPredictResponse predecirRiesgo(FastApiPredictRequest request, Paciente paciente) {
         try {
-            logger.info("Enviando vector multivariable al microservicio FastAPI: {}", request);
-            FastApiPredictResponse response = restClient.post()
-                    .uri("/api/predict")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(request)
-                    .retrieve()
-                    .body(FastApiPredictResponse.class);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("heart_rate", request.getPulsoPpm());
+            payload.put("pulso_ppm", request.getPulsoPpm());
+            payload.put("ppm", request.getPulsoPpm());
+            payload.put("age", request.getEdad());
+            payload.put("edad", request.getEdad());
+            payload.put("sex", request.getSexo());
+            payload.put("sexo", request.getSexo());
+            payload.put("bmi", request.getImc());
+            payload.put("imc", request.getImc());
+            payload.put("peso_kg", request.getPesoKg());
+            payload.put("talla_cm", request.getTallaCm());
+            payload.put("diabetes", Boolean.TRUE.equals(request.getDiabetes()));
+            payload.put("family_history", Boolean.TRUE.equals(request.getAntecedentesCv()));
+            payload.put("antecedentes_cv", Boolean.TRUE.equals(request.getAntecedentesCv()));
+            payload.put("smoking", Boolean.TRUE.equals(request.getTabaquismo()));
+            payload.put("tabaquismo", Boolean.TRUE.equals(request.getTabaquismo()));
+            payload.put("obesity", Boolean.TRUE.equals(request.getObesidad()));
+            payload.put("obesidad", Boolean.TRUE.equals(request.getObesidad()));
+            payload.put("alcohol_consumption", Boolean.TRUE.equals(request.getConsumoAlcohol()));
+            payload.put("alcoholismo", Boolean.TRUE.equals(request.getConsumoAlcohol()));
+            payload.put("hipertension", Boolean.TRUE.equals(request.getHipertension()));
+            payload.put("acv", Boolean.TRUE.equals(request.getAcv()));
 
-            if (response != null && response.getNivelRiesgo() != null) {
-                return response;
+            String jsonPayload = objectMapper.writeValueAsString(payload);
+            logger.info("Enviando vector clínico al modelo FastAPI (/api/predict): {}", jsonPayload);
+
+            HttpRequest httpRequest = HttpRequest.newBuilder()
+                    .uri(URI.create(this.fastapiUrl + "/api/predict"))
+                    .version(HttpClient.Version.HTTP_1_1)
+                    .header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(5))
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonPayload, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<String> httpResponse = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+
+            if (httpResponse.statusCode() == 200 && httpResponse.body() != null && !httpResponse.body().isBlank()) {
+                FastApiPredictResponse response = objectMapper.readValue(httpResponse.body(), FastApiPredictResponse.class);
+                if (response != null && response.getNivelRiesgo() != null) {
+                    logger.info("Inferencia FastAPI exitosa: nivel={}, score={}",
+                            response.getNivelRiesgo(), response.getScoreRiesgo());
+                    return response;
+                }
+            } else {
+                logger.warn("FastAPI respondió con status {}: {}", httpResponse.statusCode(), httpResponse.body());
             }
         } catch (Exception ex) {
-            logger.warn("Microservicio FastAPI no disponible ({}), ejecutando motor hemodinámico interno con Voting Ensemble simulado", ex.getMessage());
+            logger.error("Error al conectar con microservicio FastAPI ({}). Usando evaluación de contingencia.", ex.getMessage());
         }
 
-        // Fallback clínico inteligente basado en los umbrales personalizados del paciente (IEEE 1708-2014)
-        return inferenciaHemodinamicaInterna(request, paciente);
+        return evaluacionBasalSeguridad(request, paciente);
     }
 
-    private FastApiPredictResponse inferenciaHemodinamicaInterna(FastApiPredictRequest req, Paciente p) {
+    private FastApiPredictResponse evaluacionBasalSeguridad(FastApiPredictRequest req, Paciente p) {
         int pulso = req.getPulsoPpm() != null ? req.getPulsoPpm() : 75;
         int pulsoMin = p != null && p.getFrecuenciaMin() != null ? p.getFrecuenciaMin() : 60;
         int pulsoMax = p != null && p.getFrecuenciaMax() != null ? p.getFrecuenciaMax() : 100;
 
-        int edad = p != null && p.getEdad() != null ? p.getEdad() : (req.getEdad() != null ? req.getEdad() : 50);
-        double imc = p != null && p.getImc() != null ? p.getImc().doubleValue() : (req.getImc() != null ? req.getImc().doubleValue() : 24.5);
-        boolean diabetes = p != null && Boolean.TRUE.equals(p.getDiabetes()) || Boolean.TRUE.equals(req.getDiabetes());
-        boolean antecedentesCv = p != null && Boolean.TRUE.equals(p.getAntecedentesCv()) || Boolean.TRUE.equals(req.getAntecedentesCv());
-        boolean tabaquismo = p != null && Boolean.TRUE.equals(p.getTabaquismo()) || Boolean.TRUE.equals(req.getTabaquismo());
-        boolean obesidad = p != null && Boolean.TRUE.equals(p.getObesidad()) || Boolean.TRUE.equals(req.getObesidad());
-        boolean hipertension = p != null && Boolean.TRUE.equals(p.getHipertension()) || Boolean.TRUE.equals(req.getHipertension());
-        boolean acv = p != null && Boolean.TRUE.equals(p.getAcv()) || Boolean.TRUE.equals(req.getAcv());
-        boolean tiroides = p != null && Boolean.TRUE.equals(p.getTiroides()) || Boolean.TRUE.equals(req.getTiroides());
-
-        // Modelo Voting Ensemble multivariable interno (RandomForest + LogisticRegression + AdaBoost)
-        double baseRisk = 0.08;
-        if (edad >= 60) baseRisk += 0.12;
-        if (imc >= 30.0 || obesidad) baseRisk += 0.15;
-        else if (imc >= 25.0) baseRisk += 0.08;
-        if (diabetes) baseRisk += 0.15;
-        if (antecedentesCv) baseRisk += 0.12;
-        if (tabaquismo) baseRisk += 0.10;
-        if (hipertension) baseRisk += 0.12;
-        if (acv) baseRisk += 0.18;
-        if (tiroides) baseRisk += 0.05;
-
-        double pulseWeight = 0.05;
-        if (pulso >= 140 || pulso <= 40) {
-            pulseWeight = 0.40;
-        } else if (pulso > pulsoMax || pulso < pulsoMin) {
-            pulseWeight = 0.25;
-        }
-
-        double scoreRiesgo = Math.min(0.99, baseRisk + pulseWeight);
-
         String nivelRiesgo = "NORMAL";
-        if (pulso >= 140 || pulso <= 40 || ((pulso > pulsoMax || pulso < pulsoMin) && scoreRiesgo >= 0.80)) {
+        double scoreRiesgo = 0.10;
+
+        if (pulso >= 140 || pulso <= 40) {
             nivelRiesgo = "CRITICO";
-        } else if (pulso > pulsoMax || pulso < pulsoMin || scoreRiesgo >= 0.65) {
+            scoreRiesgo = 0.90;
+        } else if (pulso > pulsoMax || pulso < pulsoMin) {
             nivelRiesgo = "MODERADO";
+            scoreRiesgo = 0.65;
         }
 
-        // Generar explicabilidad de variables SHAP / LIME
         Map<String, Object> shapExplanation = new HashMap<>();
-        shapExplanation.put("pulso_ppm", Map.of("valor", pulso + " ppm", "limite", pulsoMin + " - " + pulsoMax + " ppm", "shap_value", pulseWeight));
-        shapExplanation.put("imc", Map.of("valor", String.format("%.1f", imc), "limite", "< 25.0", "shap_value", (imc >= 30 || obesidad ? 0.22 : 0.08)));
-        shapExplanation.put("diabetes", Map.of("valor", diabetes ? "Presente" : "No", "limite", "No", "shap_value", (diabetes ? 0.20 : 0.02)));
-        shapExplanation.put("edad", Map.of("valor", edad + " años", "limite", "< 60", "shap_value", (edad >= 60 ? 0.18 : 0.05)));
-        shapExplanation.put("tabaquismo", Map.of("valor", tabaquismo ? "Fumador activo" : "No", "limite", "No", "shap_value", (tabaquismo ? 0.16 : 0.02)));
-        shapExplanation.put("antecedentes_cv", Map.of("valor", antecedentesCv ? "Sí" : "No", "limite", "No", "shap_value", (antecedentesCv ? 0.15 : 0.03)));
-        if (hipertension) {
-            shapExplanation.put("hipertension", Map.of("valor", "Presente", "limite", "No", "shap_value", 0.14));
-        }
-        if (acv) {
-            shapExplanation.put("acv", Map.of("valor", "Antecedente ACV", "limite", "No", "shap_value", 0.19));
-        }
-        shapExplanation.put("modelo_ensamble", "Voting Ensemble (RandomForest + LogisticRegression + AdaBoost)");
+        shapExplanation.put("ppm", (pulso > pulsoMax || pulso < pulsoMin) ? 0.35 : 0.05);
+        shapExplanation.put("imc", 0.05);
+        shapExplanation.put("diabetes", 0.05);
 
         String shapJson = "{}";
         try {

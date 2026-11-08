@@ -12,6 +12,7 @@ import pe.edu.upc.cardio.api.exception.ResourceNotFoundException;
 import pe.edu.upc.cardio.api.model.AlertaClinica;
 import pe.edu.upc.cardio.api.model.Paciente;
 import pe.edu.upc.cardio.api.model.TelemetriaSenal;
+import pe.edu.upc.cardio.api.model.TipoAlerta;
 import pe.edu.upc.cardio.api.repository.AlertaClinicaRepository;
 import pe.edu.upc.cardio.api.repository.PacienteRepository;
 import pe.edu.upc.cardio.api.repository.TelemetriaSenalRepository;
@@ -28,6 +29,7 @@ import java.time.Period;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -72,8 +74,12 @@ public class ReporteClinicoServiceImpl implements ReporteClinicoService {
             throw new BadRequestException("No existen lecturas registradas para el rango de fechas seleccionado");
         }
 
-        List<AlertaClinica> alertasAtendidas = alertaRepository.findByPacienteIdPacienteAndAtendidaTrueAndFechaHoraBetweenOrderByFechaHoraDesc(
+        List<AlertaClinica> alertasPeriodo = alertaRepository.findByPacienteIdPacienteAndFechaHoraBetweenOrderByFechaHoraDesc(
                 idPaciente, start, end);
+
+        List<AlertaClinica> alertasCriticas = alertasPeriodo.stream()
+                .filter(a -> a.getTipoAlerta() != TipoAlerta.RITMO_CARDIACO_ESTABLE)
+                .collect(Collectors.toList());
 
         // HU017 Escenario 1: Generación del documento clínico consolidado
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -159,13 +165,13 @@ public class ReporteClinicoServiceImpl implements ReporteClinicoService {
 
             document.add(tablaMetricas);
 
-            // Sección 3: Historial de Alertas Clínicas Atendidas
-            Paragraph sec3 = new Paragraph("3. Registro de Alertas Clínicas Atendidas en el Período", subtituloFont);
+            // Sección 3: Historial de Alertas Clínicas y Eventos Críticos
+            Paragraph sec3 = new Paragraph("3. Registro de Alertas Clínicas y Eventos Críticos en el Período", subtituloFont);
             sec3.setSpacingAfter(8);
             document.add(sec3);
 
-            if (alertasAtendidas.isEmpty()) {
-                Paragraph sinAlertas = new Paragraph("El paciente no registra alertas críticas atendidas durante este período.", celdaFont);
+            if (alertasCriticas.isEmpty()) {
+                Paragraph sinAlertas = new Paragraph("El paciente no registra alertas críticas durante este período.", celdaFont);
                 sinAlertas.setSpacingAfter(15);
                 document.add(sinAlertas);
             } else {
@@ -176,14 +182,17 @@ public class ReporteClinicoServiceImpl implements ReporteClinicoService {
                 agregarCeldaHeader(tablaAlertas, "Fecha y Hora", encabezadoTabla, new Color(225, 29, 72));
                 agregarCeldaHeader(tablaAlertas, "Tipo de Alerta", encabezadoTabla, new Color(225, 29, 72));
                 agregarCeldaHeader(tablaAlertas, "Valor Registrado", encabezadoTabla, new Color(225, 29, 72));
-                agregarCeldaHeader(tablaAlertas, "Observación Médica", encabezadoTabla, new Color(225, 29, 72));
+                agregarCeldaHeader(tablaAlertas, "Observación Médica / Estado", encabezadoTabla, new Color(225, 29, 72));
 
                 DateTimeFormatter dtf = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-                for (AlertaClinica a : alertasAtendidas) {
+                for (AlertaClinica a : alertasCriticas) {
                     agregarCelda(tablaAlertas, a.getFechaHora().format(dtf), celdaFont);
-                    agregarCelda(tablaAlertas, "Riesgo detectado", celdaFont);
+                    String tipoStr = a.getTipoAlerta() != null ? a.getTipoAlerta().name().replace('_', ' ') : "Riesgo detectado";
+                    agregarCelda(tablaAlertas, tipoStr, celdaFont);
                     agregarCelda(tablaAlertas, a.getValorRegistrado(), celdaFont);
-                    agregarCelda(tablaAlertas, a.getObservacionMedica() != null ? a.getObservacionMedica() : "Revisado por cardiólogo", celdaFont);
+                    String estadoObs = (Boolean.TRUE.equals(a.getAtendida()) ? "[Atendida] " : "[Pendiente] ") +
+                            (a.getObservacionMedica() != null ? a.getObservacionMedica() : "Episodio crítico detectado");
+                    agregarCelda(tablaAlertas, estadoObs, celdaFont);
                 }
 
                 document.add(tablaAlertas);

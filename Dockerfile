@@ -2,24 +2,26 @@
 FROM eclipse-temurin:17-jdk-alpine AS builder
 WORKDIR /app
 
-# Copiar archivos de configuración de Gradle para aprovechar la caché de capas Docker
+# Instalar utilidades y preparar gradlew para entornos Linux (evita errores de CRLF Windows)
 COPY gradlew .
 COPY gradle gradle
 COPY build.gradle settings.gradle ./
 RUN touch gradle.properties
-RUN chmod +x gradlew && ./gradlew dependencies --no-daemon || true
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
+RUN ./gradlew dependencies --no-daemon || true
 
-# Copiar el código fuente y compilar el JAR ejecutable excluyendo tests para acelerar el despliegue
+# Copiar el código fuente y compilar el JAR ejecutable
 COPY src src
 RUN ./gradlew bootJar --no-daemon -x test
 
-# Etapa 2: Imagen final liviana de ejecución con JRE 17
+# Etapa 2: Imagen liviana de ejecución
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 
 COPY --from=builder /app/build/libs/*.jar app.jar
 
-EXPOSE 8080
+# Puerto inyectado por Railway
 ENV PORT=8080
+EXPOSE 8080
 
-ENTRYPOINT ["java", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]
+ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-8080} -Djava.security.egd=file:/dev/./urandom -jar app.jar"]

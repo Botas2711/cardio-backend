@@ -49,9 +49,7 @@ public class PacienteCreateRequest {
     private Boolean tabaquismo = false;
     private Boolean obesidad = false;
     private Boolean consumoAlcohol = false;
-    private Boolean usoMedicacion = false;
     private Boolean hipertension = false;
-    private Boolean tiroides = false;
     private Boolean acv = false;
 
     @Min(value = 30, message = "La frecuencia mínima debe ser al menos 30 ppm")

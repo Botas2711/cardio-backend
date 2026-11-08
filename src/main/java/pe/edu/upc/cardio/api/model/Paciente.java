@@ -73,16 +73,8 @@ public class Paciente {
     private Boolean antecedentesCv = false;
 
     @Builder.Default
-    @Column(name = "uso_medicacion", nullable = false)
-    private Boolean usoMedicacion = false;
-
-    @Builder.Default
     @Column(name = "hipertension", nullable = false)
     private Boolean hipertension = false;
-
-    @Builder.Default
-    @Column(name = "tiroides", nullable = false)
-    private Boolean tiroides = false;
 
     @Builder.Default
     @Column(name = "acv", nullable = false)

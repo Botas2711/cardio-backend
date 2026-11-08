@@ -25,4 +25,5 @@ public class TelemetriaResponseDTO {
     private String senalPpgCruda;
     private String dispositivoNombre;
     private Integer bateriaPorcentaje;
+    private String explicacionShap;
 }

@@ -106,86 +106,121 @@ public class AlertaServiceImpl implements AlertaService {
         boolean hipertension = Boolean.TRUE.equals(p.getHipertension());
         boolean acv = Boolean.TRUE.equals(p.getAcv());
 
+        // Parsear explicacion SHAP real generada por FastAPI
+        Map<String, Object> shapMap = null;
+        if (t != null && t.getExplicacionShap() != null && !t.getExplicacionShap().isBlank()) {
+            try {
+                shapMap = objectMapper.readValue(t.getExplicacionShap(), Map.class);
+            } catch (Exception ignored) {}
+        }
+
         // Factor 1: Pulso periférico PPG
         boolean pulsoAnormal = (pulso > pulsoMax || pulso < pulsoMin);
+        double pesoPulso = extraerPesoShap(shapMap, "ppm", "pulso_ppm", "heart_rate");
+        if (shapMap == null || pesoPulso == 0.0) {
+            pesoPulso = pulsoAnormal ? (pulso > pulsoMax ? 0.45 : 0.40) : 0.05;
+        }
         factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                 .factor("Frecuencia Cardíaca (Pulso PPG)")
                 .valorRegistrado(pulso + " ppm")
                 .limiteSeguro(pulsoMin + " - " + pulsoMax + " ppm")
-                .pesoShap(pulsoAnormal ? (pulso > pulsoMax ? 0.45 : 0.40) : 0.05)
-                .impacto(pulsoAnormal ? "ALTO" : "NORMAL")
+                .pesoShap(pesoPulso)
+                .impacto((pulsoAnormal || pesoPulso >= 0.15) ? "ALTO" : (pesoPulso >= 0.05 ? "MODERADO" : "NORMAL"))
                 .descripcion(pulso > pulsoMax ? "Taquicardia que incrementa el riesgo hemodinámico." :
                         (pulso < pulsoMin ? "Bradicardia severa fuera del umbral basal seguro." : "Frecuencia de pulso dentro del rango basal."))
                 .build());
 
         // Factor 2: Índice de Masa Corporal (IMC)
-        boolean imcElevado = imc >= 25.0;
+        double pesoImc = extraerPesoShap(shapMap, "imc", "bmi");
+        if (shapMap == null || pesoImc == 0.0) {
+            pesoImc = imc >= 30 ? 0.25 : (imc >= 25 ? 0.15 : 0.04);
+        }
         factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                 .factor("Índice de Masa Corporal (IMC)")
-                .valorRegistrado(String.format("%.1f kg/m²", imc))
+                .valorRegistrado(String.format(Locale.US, "%.1f kg/m²", imc))
                 .limiteSeguro("18.5 - 24.9 kg/m²")
-                .pesoShap(imc >= 30 ? 0.25 : (imc >= 25 ? 0.15 : 0.04))
-                .impacto(imc >= 30 ? "ALTO" : (imc >= 25 ? "MODERADO" : "NORMAL"))
+                .pesoShap(pesoImc)
+                .impacto((imc >= 30 || pesoImc >= 0.15) ? "ALTO" : (imc >= 25 || pesoImc >= 0.05 ? "MODERADO" : "NORMAL"))
                 .descripcion(imc >= 30 ? "Obesidad grado clínico con sobrecarga metabólica cardiovascular." :
                         (imc >= 25 ? "Sobrepeso moderado." : "IMC dentro de rango normal saludable."))
                 .build());
 
         // Factor 3: Diagnóstico de Diabetes
+        double pesoDiabetes = extraerPesoShap(shapMap, "diabetes");
+        if (shapMap == null || pesoDiabetes == 0.0) {
+            pesoDiabetes = diabetes ? 0.22 : 0.03;
+        }
         factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                 .factor("Comorbilidad: Diabetes")
                 .valorRegistrado(diabetes ? "Diagnóstico Positivo" : "Sin diagnóstico")
                 .limiteSeguro("Sin comorbilidad")
-                .pesoShap(diabetes ? 0.22 : 0.03)
-                .impacto(diabetes ? "ALTO" : "NORMAL")
+                .pesoShap(pesoDiabetes)
+                .impacto((diabetes || pesoDiabetes >= 0.10) ? "ALTO" : "NORMAL")
                 .descripcion(diabetes ? "Factor metabólico de alto riesgo aterogénico y vascular." : "Sin presencia de comorbilidad metabólica.")
                 .build());
 
         // Factor 4: Tabaquismo
+        double pesoTabaquismo = extraerPesoShap(shapMap, "tabaquismo", "smoking");
+        if (shapMap == null || pesoTabaquismo == 0.0) {
+            pesoTabaquismo = fumador ? 0.18 : 0.02;
+        }
         factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                 .factor("Hábito: Tabaquismo")
                 .valorRegistrado(fumador ? "Fumador Activo" : "No fumador")
                 .limiteSeguro("No fumador")
-                .pesoShap(fumador ? 0.18 : 0.02)
-                .impacto(fumador ? "MODERADO" : "NORMAL")
+                .pesoShap(pesoTabaquismo)
+                .impacto((fumador || pesoTabaquismo >= 0.10) ? "MODERADO" : "NORMAL")
                 .descripcion(fumador ? "Consumo de tabaco activo que deteriora la respuesta endotelial." : "Sin consumo de tabaco activo.")
                 .build());
 
         // Factor 5: Edad cronológica
+        double pesoEdad = extraerPesoShap(shapMap, "edad", "age");
+        if (shapMap == null || pesoEdad == 0.0) {
+            pesoEdad = edad >= 60 ? 0.16 : 0.04;
+        }
         factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                 .factor("Edad del Paciente")
                 .valorRegistrado(edad + " años")
                 .limiteSeguro("< 60 años")
-                .pesoShap(edad >= 60 ? 0.16 : 0.04)
-                .impacto(edad >= 60 ? "MODERADO" : "NORMAL")
+                .pesoShap(pesoEdad)
+                .impacto((edad >= 60 || pesoEdad >= 0.10) ? "MODERADO" : "NORMAL")
                 .descripcion(edad >= 60 ? "Grupo etario vulnerable con mayor susceptibilidad cardiovascular." : "Rango etario de menor vulnerabilidad.")
                 .build());
 
         // Factor 6: Antecedentes Familiares Cardíacos
-        if (antecedentes || acv) {
+        if (antecedentes || acv || extraerPesoShap(shapMap, "antecedentes_cv", "acv") > 0.0) {
+            double pesoCv = Math.max(extraerPesoShap(shapMap, "acv"), extraerPesoShap(shapMap, "antecedentes_cv", "family_history"));
+            if (pesoCv == 0.0) {
+                pesoCv = acv ? 0.22 : 0.14;
+            }
             factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                     .factor("Antecedentes Cardiovasculares")
                     .valorRegistrado(acv ? "Antecedente de ACV previo" : "Antecedente cardiovascular directo")
                     .limiteSeguro("Sin antecedentes")
-                    .pesoShap(acv ? 0.22 : 0.14)
+                    .pesoShap(pesoCv)
                     .impacto("ALTO")
                     .descripcion("Historial con predisposición severa a eventos coronarios o cerebrovasculares.")
                     .build());
         }
 
         // Factor 7: Hipertensión
-        if (hipertension) {
+        if (hipertension || extraerPesoShap(shapMap, "hipertension") > 0.0) {
+            double pesoHipertension = extraerPesoShap(shapMap, "hipertension");
+            if (pesoHipertension == 0.0) {
+                pesoHipertension = 0.18;
+            }
             factores.add(AlertaExplicacionDTO.FactorShapDTO.builder()
                     .factor("Comorbilidad: Hipertensión")
-                    .valorRegistrado("Diagnóstico Positivo")
+                    .valorRegistrado(hipertension ? "Diagnóstico Positivo" : "Sin diagnóstico")
                     .limiteSeguro("Sin hipertensión")
-                    .pesoShap(0.18)
-                    .impacto("MODERADO")
+                    .pesoShap(pesoHipertension)
+                    .impacto("ALTO")
                     .descripcion("Resistencia vascular periférica aumentada que eleva la poscarga cardíaca.")
                     .build());
         }
 
         // Ordenar por impacto / peso SHAP descendente (HU016 Escenario 1)
-        factores.sort(Comparator.comparingDouble(AlertaExplicacionDTO.FactorShapDTO::getPesoShap).reversed());
+        factores.sort(Comparator.comparingDouble((AlertaExplicacionDTO.FactorShapDTO f) -> Math.abs(f.getPesoShap())).reversed());
 
         NivelRiesgo nivel = (t != null) ? t.getNivelRiesgo() : NivelRiesgo.CRITICO;
         double score = (t != null && t.getScoreRiesgo() != null) ? t.getScoreRiesgo().doubleValue() : 0.90;
@@ -262,6 +297,28 @@ public class AlertaServiceImpl implements AlertaService {
         return alertaRepository.findByPacienteIdPacienteOrderByFechaHoraDesc(idPaciente).stream()
                 .map(this::mapearADto)
                 .collect(Collectors.toList());
+    }
+
+    private double extraerPesoShap(Map<String, Object> shapMap, String... keys) {
+        if (shapMap == null) return 0.0;
+        for (String key : keys) {
+            if (shapMap.containsKey(key)) {
+                Object val = shapMap.get(key);
+                if (val instanceof Number n) {
+                    return Math.round(n.doubleValue() * 10000.0) / 10000.0;
+                } else if (val instanceof Map m && m.containsKey("shap_value")) {
+                    Object sv = m.get("shap_value");
+                    if (sv instanceof Number n) {
+                        return Math.round(n.doubleValue() * 10000.0) / 10000.0;
+                    }
+                } else if (val != null) {
+                    try {
+                        return Math.round(Double.parseDouble(val.toString()) * 10000.0) / 10000.0;
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+        return 0.0;
     }
 
     private AlertaResponseDTO mapearADto(AlertaClinica a) {

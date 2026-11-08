@@ -26,6 +26,12 @@ public class FastApiPredictRequest {
     @JsonProperty("bmi")
     private BigDecimal imc;
 
+    @JsonProperty("peso_kg")
+    private BigDecimal pesoKg;
+
+    @JsonProperty("talla_cm")
+    private Integer tallaCm;
+
     @JsonProperty("diabetes")
     private Boolean diabetes;
 
@@ -41,14 +47,8 @@ public class FastApiPredictRequest {
     @JsonProperty("alcohol_consumption")
     private Boolean consumoAlcohol;
 
-    @JsonProperty("medication_use")
-    private Boolean usoMedicacion;
-
     @JsonProperty("hipertension")
     private Boolean hipertension;
-
-    @JsonProperty("tiroides")
-    private Boolean tiroides;
 
     @JsonProperty("acv")
     private Boolean acv;

@@ -60,6 +60,9 @@ public class TelemetriaSenal {
     @Column(name = "bateria_porcentaje")
     private Integer bateriaPorcentaje;
 
+    @Column(name = "explicacion_shap", columnDefinition = "text")
+    private String explicacionShap;
+
     @PrePersist
     public void prePersist() {
         if (fechaHora == null) {
