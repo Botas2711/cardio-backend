@@ -74,13 +74,8 @@ public class AuthServiceImpl implements AuthService {
                             .dni(paciente.getDni());
                 });
             } else {
-                if ("agustinalex14@gmail.com".equalsIgnoreCase(usuario.getCorreo())) {
-                    builder.nombres("Agustín");
-                    builder.apellidos("Aguilar");
-                } else {
-                    builder.nombres("Pablo");
-                    builder.apellidos("Rojas");
-                }
+                builder.nombres("Dr. Médico");
+                builder.apellidos("Cardiólogo");
             }
 
             return builder.build();

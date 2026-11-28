@@ -242,16 +242,10 @@ public class ReporteClinicoServiceImpl implements ReporteClinicoService {
             org.springframework.security.core.Authentication auth =
                     org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.getName() != null) {
-                String email = auth.getName();
-                if ("agustinalex14@gmail.com".equalsIgnoreCase(email)) {
-                    return "Dr. Agustín Aguilar";
-                }
-                return usuarioRepository.findByCorreo(email)
-                        .map(u -> "Dr. " + (u.getCorreo().startsWith("pablo") ? "Pablo Rojas" : u.getCorreo()))
-                        .orElse("Dr. Pablo Rojas");
+                return "Dr. Médico Cardiólogo";
             }
         } catch (Exception ignored) {}
-        return "Dr. Pablo Rojas";
+        return "Dr. Médico Cardiólogo";
     }
 
     private void agregarFilaInfo(PdfPTable table, String label, String value, Font font) {

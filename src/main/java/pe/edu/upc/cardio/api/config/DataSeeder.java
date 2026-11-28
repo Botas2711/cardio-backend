@@ -29,26 +29,26 @@ public class DataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        if (usuarioRepository.count() > 0) {
-            logger.info("Base de datos ya cuenta con usuarios inicializados. Omitiendo DataSeeder para resguardar la persistencia clínica.");
+        if (usuarioRepository.findByCorreo("medico11@gmail.com").isPresent()) {
+            logger.info("Base de datos ya cuenta con el médico oficial 'medico11@gmail.com'. Omitiendo DataSeeder.");
             return;
         }
 
-        logger.info("Iniciando inicialización inicial de base de datos...");
+        logger.info("Iniciando purga y reconfiguración con los nuevos usuarios oficiales...");
 
-        // 1. Limpieza total de tablas y ajuste de esquema
+        // 1. Limpieza total de tablas en Supabase
         try {
             jdbcTemplate.execute("ALTER TABLE paciente DROP COLUMN IF EXISTS uso_medicacion");
             jdbcTemplate.execute("ALTER TABLE paciente DROP COLUMN IF EXISTS tiroides");
             jdbcTemplate.execute("TRUNCATE TABLE evento_proceso, alerta_clinica, telemetria_senales, contacto_auxilio, paciente, usuario RESTART IDENTITY CASCADE");
-            logger.info("Base de datos inicializada limpiamente. Cero telemetrías y cero alertas previas.");
+            logger.info("Base de datos en Supabase purgada exitosamente. Cero telemetrías y cero alertas antiguas.");
         } catch (Exception ex) {
-            logger.warn("Aviso durante la preparación inicial de tablas: {}", ex.getMessage());
+            logger.warn("Aviso durante la limpieza de tablas: {}", ex.getMessage());
         }
 
-        // 2. Crear Cardiólogo Único: agustinalex14@gmail.com / Admin123
+        // 2. Crear Cardiólogo Único: medico11@gmail.com / Admin123
         Usuario cardiologo = Usuario.builder()
-                .correo("agustinalex14@gmail.com")
+                .correo("medico11@gmail.com")
                 .claveHash(passwordEncoder.encode("Admin123"))
                 .rol(Rol.CARDIOLOGO)
                 .activo(true)
@@ -57,31 +57,20 @@ public class DataSeeder implements CommandLineRunner {
         usuarioRepository.save(cardiologo);
         logger.info("Cardiólogo registrado: {} (clave: Admin123)", cardiologo.getCorreo());
 
-        // 3. Crear Paciente 1: Botas Aguilar (botas2711@gmail.com / Botas2311@)
-        Usuario userBotas = Usuario.builder()
-                .correo("botas2711@gmail.com")
-                .claveHash(passwordEncoder.encode("Botas2311@"))
+        // 3. Crear Paciente 1: agustin@gmail.com / Agustin123
+        Usuario userAgustin = Usuario.builder()
+                .correo("agustin@gmail.com")
+                .claveHash(passwordEncoder.encode("Agustin123"))
                 .rol(Rol.PACIENTE)
                 .activo(true)
                 .fechaCreacion(OffsetDateTime.now())
                 .build();
-        userBotas = usuarioRepository.save(userBotas);
+        userAgustin = usuarioRepository.save(userAgustin);
 
-        // Alias sin arroba por si se ingresa exactamente como el usuario lo redactó
-        try {
-            usuarioRepository.save(Usuario.builder()
-                    .correo("botas2711gmail.com")
-                    .claveHash(passwordEncoder.encode("Botas2311@"))
-                    .rol(Rol.PACIENTE)
-                    .activo(true)
-                    .fechaCreacion(OffsetDateTime.now())
-                    .build());
-        } catch (Exception ignored) {}
-
-        Paciente pacBotas = Paciente.builder()
-                .usuario(userBotas)
+        Paciente pacAgustin = Paciente.builder()
+                .usuario(userAgustin)
                 .dni("72849102")
-                .nombres("Botas")
+                .nombres("Agustin")
                 .apellidos("Aguilar")
                 .fechaNacimiento(LocalDate.of(1982, 11, 27))
                 .genero("MASCULINO")
@@ -99,32 +88,32 @@ public class DataSeeder implements CommandLineRunner {
                 .frecuenciaMin(60)
                 .frecuenciaMax(100)
                 .build();
-        pacBotas = pacienteRepository.save(pacBotas);
+        pacAgustin = pacienteRepository.save(pacAgustin);
 
-        ContactoAuxilio contactoBotas = ContactoAuxilio.builder()
-                .paciente(pacBotas)
-                .nombreCompleto("Familiar Botas Aguilar")
+        ContactoAuxilio contactoAgustin = ContactoAuxilio.builder()
+                .paciente(pacAgustin)
+                .nombreCompleto("Familiar Agustin Aguilar")
                 .telefono("+51920628427")
                 .relacion("Familiar de Emergencia")
                 .build();
-        contactoRepository.save(contactoBotas);
-        logger.info("Paciente 1 registrado: Botas Aguilar (DNI: 72849102, Correo: botas2711@gmail.com / Clave: Botas2311@, Contacto: +51920628427)");
+        contactoRepository.save(contactoAgustin);
+        logger.info("Paciente 1 registrado: Agustin Aguilar (DNI: 72849102, Correo: agustin@gmail.com / Clave: Agustin123, Contacto: +51920628427)");
 
-        // 4. Crear Paciente 2: Carlos Mendoza Herrera (carlos.mendoza@gmail.com / Botas2311@)
-        Usuario userCarlos = Usuario.builder()
-                .correo("carlos.mendoza@gmail.com")
-                .claveHash(passwordEncoder.encode("Botas2311@"))
+        // 4. Crear Paciente 2: elvis@gmail.com / Elvis123
+        Usuario userElvis = Usuario.builder()
+                .correo("elvis@gmail.com")
+                .claveHash(passwordEncoder.encode("Elvis123"))
                 .rol(Rol.PACIENTE)
                 .activo(true)
                 .fechaCreacion(OffsetDateTime.now())
                 .build();
-        userCarlos = usuarioRepository.save(userCarlos);
+        userElvis = usuarioRepository.save(userElvis);
 
-        Paciente pacCarlos = Paciente.builder()
-                .usuario(userCarlos)
+        Paciente pacElvis = Paciente.builder()
+                .usuario(userElvis)
                 .dni("32114890")
-                .nombres("Carlos")
-                .apellidos("Mendoza Herrera")
+                .nombres("Elvis")
+                .apellidos("Herrera")
                 .fechaNacimiento(LocalDate.of(1973, 5, 14))
                 .genero("MASCULINO")
                 .edad(53)
@@ -141,17 +130,17 @@ public class DataSeeder implements CommandLineRunner {
                 .frecuenciaMin(60)
                 .frecuenciaMax(100)
                 .build();
-        pacCarlos = pacienteRepository.save(pacCarlos);
+        pacElvis = pacienteRepository.save(pacElvis);
 
-        ContactoAuxilio contactoCarlos = ContactoAuxilio.builder()
-                .paciente(pacCarlos)
-                .nombreCompleto("Familiar Carlos Mendoza")
+        ContactoAuxilio contactoElvis = ContactoAuxilio.builder()
+                .paciente(pacElvis)
+                .nombreCompleto("Familiar Elvis Herrera")
                 .telefono("+51920628427")
                 .relacion("Hermano")
                 .build();
-        contactoRepository.save(contactoCarlos);
-        logger.info("Paciente 2 registrado: Carlos Mendoza Herrera (DNI: 32114890, Correo: carlos.mendoza@gmail.com / Clave: Botas2311@)");
+        contactoRepository.save(contactoElvis);
+        logger.info("Paciente 2 registrado: Elvis Herrera (DNI: 32114890, Correo: elvis@gmail.com / Clave: Elvis123)");
 
-        logger.info("Inicialización de datos completada: 1 Cardiólogo, 2 Pacientes reales, 0 simulaciones.");
+        logger.info("Inicialización de nuevos usuarios completada: 1 Cardiólogo (medico11), 2 Pacientes (agustin, elvis).");
     }
 }
