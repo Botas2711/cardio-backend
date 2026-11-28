@@ -29,8 +29,12 @@ public class DataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        if (usuarioRepository.findByCorreo("medico11@gmail.com").isPresent()) {
-            logger.info("Base de datos ya cuenta con el médico oficial 'medico11@gmail.com'. Omitiendo DataSeeder.");
+        boolean yaInicializado = pacienteRepository.findByDni("32114890")
+                .map(p -> "Larico".equalsIgnoreCase(p.getApellidos()))
+                .orElse(false);
+
+        if (yaInicializado) {
+            logger.info("Base de datos ya cuenta con Elvis Larico y las tablas purgadas. Omitiendo DataSeeder.");
             return;
         }
 
@@ -113,7 +117,7 @@ public class DataSeeder implements CommandLineRunner {
                 .usuario(userElvis)
                 .dni("32114890")
                 .nombres("Elvis")
-                .apellidos("Herrera")
+                .apellidos("Larico")
                 .fechaNacimiento(LocalDate.of(1973, 5, 14))
                 .genero("MASCULINO")
                 .edad(53)
@@ -134,12 +138,12 @@ public class DataSeeder implements CommandLineRunner {
 
         ContactoAuxilio contactoElvis = ContactoAuxilio.builder()
                 .paciente(pacElvis)
-                .nombreCompleto("Familiar Elvis Herrera")
+                .nombreCompleto("Familiar Elvis Larico")
                 .telefono("+51920628427")
                 .relacion("Hermano")
                 .build();
         contactoRepository.save(contactoElvis);
-        logger.info("Paciente 2 registrado: Elvis Herrera (DNI: 32114890, Correo: elvis@gmail.com / Clave: Elvis123)");
+        logger.info("Paciente 2 registrado: Elvis Larico (DNI: 32114890, Correo: elvis@gmail.com / Clave: Elvis123)");
 
         logger.info("Inicialización de nuevos usuarios completada: 1 Cardiólogo (medico11), 2 Pacientes (agustin, elvis).");
     }
